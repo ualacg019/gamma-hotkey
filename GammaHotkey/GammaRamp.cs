@@ -34,7 +34,8 @@ public sealed class GammaRamp
     public GammaRamp Adjust(Adjustment adjustment)
     {
         if (!GammaProfile.IsValidGamma(adjustment.Gamma) || !GammaProfile.IsValidBrightness(adjustment.Brightness) ||
-            !GammaProfile.IsValidContrast(adjustment.Contrast))
+            !GammaProfile.IsValidContrast(adjustment.Contrast) || !GammaProfile.IsValidTemperature(adjustment.Temperature) ||
+            !GammaProfile.IsValidTint(adjustment.Tint))
             throw new ArgumentOutOfRangeException(nameof(adjustment));
         if (!IsSafe()) throw new ArgumentException("The source ramp is unsafe or non-monotonic.");
 
@@ -70,6 +71,19 @@ public sealed class GammaRamp
         for (int i = 0; i < Length; i++)
             result[i] = (ushort)Math.Clamp((int)Math.Round((result[i] - 32767.5) * adjustment.Contrast + 32767.5 +
                 adjustment.Brightness * 65535), 0, 65535);
+        // Color balance runs after brightness/contrast so clipped whites still keep the warm filter.
+        if (adjustment.Temperature != GammaProfile.DefaultTemperature || adjustment.Tint != 0)
+        {
+            var (rGain, gGain, bGain) = ColorBalance.ChannelGains(adjustment.Temperature, adjustment.Tint);
+            double[] gains = [rGain, gGain, bGain];
+            for (int channel = 0; channel < 3; channel++)
+            {
+                int offset = channel * 256;
+                double gain = gains[channel];
+                for (int i = 0; i < 256; i++)
+                    result[offset + i] = (ushort)Math.Clamp((int)Math.Round(result[offset + i] * gain), 0, 65535);
+            }
+        }
         return new GammaRamp(result);
     }
 
@@ -82,4 +96,9 @@ public sealed class GammaRamp
 }
 
 // Per-profile ramp settings; always built from a profile, default(Adjustment) is not neutral.
-public readonly record struct Adjustment(double Gamma, double Brightness, double Contrast);
+public readonly record struct Adjustment(
+    double Gamma,
+    double Brightness,
+    double Contrast,
+    int Temperature = GammaProfile.DefaultTemperature,
+    double Tint = 0.0);

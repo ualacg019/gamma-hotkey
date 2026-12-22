@@ -53,7 +53,10 @@ public partial class MainWindow : Window
     private bool cleaned;
     private bool busy;
     private bool editing;
+    private enum AppTab { Main, Color, Settings }
+    private AppTab activeTab = AppTab.Main;
     private readonly AdjustmentField[] fields;
+    private readonly List<(ColorPreset Preset, Button Button)> presetButtons = [];
     // The first combo item is the baseline, not a stored profile; startup selects it.
     private bool baseline = true;
     public bool StartHidden => settings.StartInTray;
@@ -67,13 +70,34 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         fields =
         [
-            new("Gamma", GammaSlider, GammaInput, 1, "F2", GammaProfile.IsValidGamma,
-                "Enter a gamma from 0.50 to 4.00 in steps of 0.01.", a => a.Gamma, (p, v) => p.Gamma = v),
-            new("Brightness", BrightnessSlider, BrightnessInput, 0, "+0.00;-0.00;0.00", GammaProfile.IsValidBrightness,
-                "Enter a brightness from -0.50 to +0.50 in steps of 0.01.", a => a.Brightness, (p, v) => p.Brightness = v),
-            new("Contrast", ContrastSlider, ContrastInput, 1, "F2", GammaProfile.IsValidContrast,
-                "Enter a contrast from 0.50 to 1.50 in steps of 0.01.", a => a.Contrast, (p, v) => p.Contrast = v)
+            new("Gamma", GammaSlider, GammaInput, 1, v => v.ToString("F2", CultureInfo.CurrentCulture),
+                text => GammaProfile.TryParseValue(text, CultureInfo.CurrentCulture, GammaProfile.IsValidGamma, out double v) ? (true, v) : (false, 0),
+                Step, "Enter a gamma from 0.50 to 4.00 in steps of 0.01.", a => a.Gamma, (p, v) => p.Gamma = v),
+            new("Brightness", BrightnessSlider, BrightnessInput, 0, v => v.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture),
+                text => GammaProfile.TryParseValue(text, CultureInfo.CurrentCulture, GammaProfile.IsValidBrightness, out double v) ? (true, v) : (false, 0),
+                Step, "Enter a brightness from -0.50 to +0.50 in steps of 0.01.", a => a.Brightness, (p, v) => p.Brightness = v),
+            new("Contrast", ContrastSlider, ContrastInput, 1, v => v.ToString("F2", CultureInfo.CurrentCulture),
+                text => GammaProfile.TryParseValue(text, CultureInfo.CurrentCulture, GammaProfile.IsValidContrast, out double v) ? (true, v) : (false, 0),
+                Step, "Enter a contrast from 0.50 to 1.50 in steps of 0.01.", a => a.Contrast, (p, v) => p.Contrast = v),
+            new("Temperature", TemperatureSlider, TemperatureInput, GammaProfile.DefaultTemperature, v => $"{(int)Math.Round(v)}K",
+                text => GammaProfile.TryParseTemperature(text, out int t) ? (true, t) : (false, 0),
+                v => Math.Round(v), "Enter a temperature from 3400K to 10000K.", a => a.Temperature, (p, v) => p.Temperature = (int)Math.Round(v)),
+            new("Tint", TintSlider, TintInput, 0, v => v.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture),
+                text => GammaProfile.TryParseValue(text, CultureInfo.CurrentCulture, GammaProfile.IsValidTint, out double v) ? (true, v) : (false, 0),
+                Step, "Enter a tint from -0.50 to +0.50 in steps of 0.01.", a => a.Tint, (p, v) => p.Tint = v)
         ];
+        foreach (var preset in ColorBalance.Presets)
+        {
+            var button = new Button
+            {
+                Content = preset.Name,
+                Margin = new Thickness(3, 0, 3, 0)
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, $"{preset.Name} color preset");
+            button.Click += (_, _) => ApplyColorValues(preset.Temperature, preset.Tint);
+            ColorPresetButtons.Children.Add(button);
+            presetButtons.Add((preset, button));
+        }
         VersionText.Text = $"Version {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
         loading = true;
         RefreshProfileList();
@@ -94,7 +118,7 @@ public partial class MainWindow : Window
         }
         LoadProfile();
         ApplyTheme();
-        ShowTab(false);
+        ShowTab(AppTab.Main);
 
         var menu = new WF.ContextMenuStrip();
         menu.Items.Add("Show", null, (_, _) => Dispatcher.Invoke(ShowWindow));
@@ -298,16 +322,24 @@ public partial class MainWindow : Window
     }
 
     // One adjustment row: slider, text box and the profile value it edits.
-    private sealed record AdjustmentField(string Label, Slider Slider, TextBox Input, double Default, string Format,
-        Func<double, bool> IsValid, string Hint, Func<Adjustment, double> Get, Action<GammaProfile, double> Set)
+    private sealed record AdjustmentField(string Label, Slider Slider, TextBox Input, double Default,
+        Func<double, string> Format, Func<string, (bool Ok, double Value)> TryParse,
+        Func<double, double> Round, string Hint, Func<Adjustment, double> Get, Action<GammaProfile, double> Set)
     {
-        public string Text(double value) => value.ToString(Format, CultureInfo.CurrentCulture);
+        public string Text(double value) => Format(value);
     }
 
     private AdjustmentField Field(object sender) => fields.First(f => f.Slider == sender || f.Input == sender);
 
     // Rounds to the 0.01 step; adding 0.0 turns -0 into 0 so it never shows as "-0.00".
     private static double Step(double value) => Math.Round(value, 2) + 0.0;
+
+    private Adjustment CurrentSliderAdjustment() => new(
+        Step(GammaSlider.Value),
+        Step(BrightnessSlider.Value),
+        Step(ContrastSlider.Value),
+        (int)Math.Round(TemperatureSlider.Value),
+        Step(TintSlider.Value));
 
     private void AdjustmentSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -322,12 +354,11 @@ public partial class MainWindow : Window
 
     // Live preview while sliding; the controller limits it to displays running this profile.
     private void PreviewAdjustment() =>
-        RunAction(() => controller.ApplyProfile(settings.Profiles[settings.SelectedProfile],
-            new Adjustment(Step(GammaSlider.Value), Step(BrightnessSlider.Value), Step(ContrastSlider.Value))));
+        RunAction(() => controller.ApplyProfile(settings.Profiles[settings.SelectedProfile], CurrentSliderAdjustment()));
 
     private void Commit(AdjustmentField field, double value)
     {
-        value = Step(value);
+        value = field.Round(value);
         loading = true;
         field.Slider.Value = value;
         field.Input.Text = field.Text(value);
@@ -345,7 +376,8 @@ public partial class MainWindow : Window
 
     private void CommitInput(AdjustmentField field)
     {
-        if (GammaProfile.TryParseValue(field.Input.Text, CultureInfo.CurrentCulture, field.IsValid, out double value))
+        var (ok, value) = field.TryParse(field.Input.Text);
+        if (ok)
         {
             shortcutFeedback = null;
             Commit(field, value);
@@ -358,6 +390,22 @@ public partial class MainWindow : Window
             UpdateView();
         }
     }
+
+    private void ApplyColorValues(int temperature, double tint)
+    {
+        if (baseline || busy || exiting) return;
+        previewTimer.Stop();
+        shortcutFeedback = null;
+        var profile = settings.Profiles[settings.SelectedProfile];
+        profile.Temperature = temperature;
+        profile.Tint = tint;
+        LoadProfile();
+        SaveSettings();
+        RunAction(() => controller.ApplyProfile(profile));
+    }
+
+    private void ResetColor_Click(object sender, RoutedEventArgs e) =>
+        ApplyColorValues(GammaProfile.DefaultTemperature, 0.0);
 
     private void AdjustmentInput_LostFocus(object sender, RoutedEventArgs e) => CommitInput(Field(sender));
     private void AdjustmentInput_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -484,6 +532,22 @@ public partial class MainWindow : Window
         DisplaysHeader.Visibility = DisplayTargets.Visibility = baseline ? Visibility.Collapsed : Visibility.Visible;
         foreach (var field in fields) field.Slider.IsEnabled = field.Input.IsEnabled = !baseline;
         GammaProfile? selected = baseline ? null : settings.Profiles[settings.SelectedProfile];
+        ColorProfileName.Text = selected?.Name ?? "None (baseline)";
+        int shownTemp = !baseline && editing ? (int)Math.Round(TemperatureSlider.Value) : selected?.Temperature ?? GammaProfile.DefaultTemperature;
+        double shownTint = !baseline && editing ? Step(TintSlider.Value) : selected?.Tint ?? 0.0;
+        var (rGain, gGain, bGain) = ColorBalance.ChannelGains(shownTemp, shownTint);
+        ChannelBalanceText.Text = $"R {rGain * 100:0}% · G {gGain * 100:0}% · B {bGain * 100:0}%";
+        ResetColorButton.IsEnabled = selected is not null && (selected.Temperature != GammaProfile.DefaultTemperature || selected.Tint != 0 || editing);
+        bool colorRejected = selected is not null && controller.Displays.Any(d =>
+            selected.Targets(d) && d.Kind == DisplayStatusKind.Failed && d.Detail == "exceeds Windows ramp limit");
+        foreach (var (preset, button) in presetButtons)
+        {
+            button.IsEnabled = selected is not null;
+            bool match = selected is not null && !editing && selected.Temperature == preset.Temperature && selected.Tint == preset.Tint;
+            button.SetResourceReference(BorderBrushProperty, match ? (colorRejected ? "Warning" : "Accent") : "Outline");
+            button.SetResourceReference(ForegroundProperty, match ? (colorRejected ? "Warning" : "Accent") : "Text");
+            button.FontWeight = match ? FontWeights.SemiBold : FontWeights.Normal;
+        }
         var confirmed = controller.Displays.Where(d => d.Confirmed).ToArray();
         var active = confirmed.GroupBy(d => d.AppliedProfile)
             .OrderByDescending(g => g.Count()).ThenByDescending(g => ReferenceEquals(g.Key, selected)).FirstOrDefault();
@@ -532,7 +596,13 @@ public partial class MainWindow : Window
             row.Children.Add(status);
             DisplayList.Children.Add(row);
         }
-        Note.Text = string.Join("  ·  ", new[] { shortcutFeedback, settingsWarning, panicHotkeyWarning, profileHotkeyWarning, altGrWarning }.Where(w => w is not null));
+        string? displayWarning = selected is null ? null : controller.Displays
+            .Where(d => selected.Targets(d) && d.IsWarning && d.Kind != DisplayStatusKind.Skipped)
+            .Select(d => d.Detail == "exceeds Windows ramp limit"
+                ? $"{d.Label}: {d.Status} — raise Brightness/Contrast or move Temperature closer to 6500K."
+                : $"{d.Label}: {d.Status}")
+            .FirstOrDefault();
+        Note.Text = string.Join("  ·  ", new[] { displayWarning, shortcutFeedback, settingsWarning, panicHotkeyWarning, profileHotkeyWarning, altGrWarning }.Where(w => w is not null));
         Note.SetResourceReference(TextBlock.ForegroundProperty, Note.Text == "" ? "Muted" : "Warning");
         Note.ToolTip = Note.Text == "" ? null : Note.Text;
         tray.Text = controller.HasFailedRestore ? "Gamma Hotkey: restore failed" :
@@ -540,20 +610,24 @@ public partial class MainWindow : Window
         monitorTimer.IsEnabled = !exiting && controller.HasAppliedRamp;
     }
 
-    private void ShowTab(bool isSettings)
+    private void ShowTab(AppTab tab)
     {
-        MainPage.Visibility = isSettings ? Visibility.Collapsed : Visibility.Visible;
-        SettingsPage.Visibility = isSettings ? Visibility.Visible : Visibility.Collapsed;
-        MainTab.Foreground = (Brush)Resources[isSettings ? "Muted" : "Accent"];
-        SettingsTab.Foreground = (Brush)Resources[isSettings ? "Accent" : "Muted"];
-        MainTab.BorderThickness = new Thickness(0, 0, 0, isSettings ? 0 : 4);
-        SettingsTab.BorderThickness = new Thickness(0, 0, 0, isSettings ? 4 : 0);
-        MainTab.BorderBrush = SettingsTab.BorderBrush = (Brush)Resources["Accent"];
-        MainTab.FontWeight = isSettings ? FontWeights.Normal : FontWeights.Bold;
-        SettingsTab.FontWeight = isSettings ? FontWeights.Bold : FontWeights.Normal;
+        activeTab = tab;
+        MainPage.Visibility = tab == AppTab.Main ? Visibility.Visible : Visibility.Collapsed;
+        ColorPage.Visibility = tab == AppTab.Color ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.Visibility = tab == AppTab.Settings ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (button, page) in new[] { (MainTab, AppTab.Main), (ColorTab, AppTab.Color), (SettingsTab, AppTab.Settings) })
+        {
+            bool active = tab == page;
+            button.Foreground = (Brush)Resources[active ? "Accent" : "Muted"];
+            button.BorderThickness = new Thickness(0, 0, 0, active ? 4 : 0);
+            button.BorderBrush = (Brush)Resources["Accent"];
+            button.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
+        }
     }
-    private void MainTab_Click(object sender, RoutedEventArgs e) => ShowTab(false);
-    private void SettingsTab_Click(object sender, RoutedEventArgs e) => ShowTab(true);
+    private void MainTab_Click(object sender, RoutedEventArgs e) => ShowTab(AppTab.Main);
+    private void ColorTab_Click(object sender, RoutedEventArgs e) => ShowTab(AppTab.Color);
+    private void SettingsTab_Click(object sender, RoutedEventArgs e) => ShowTab(AppTab.Settings);
 
     private void ApplyTheme()
     {
@@ -563,7 +637,7 @@ public partial class MainWindow : Window
             ["#F5F6F6", "#FFFFFF", "#F0F2F2", "#202528", "#4C5659", "#007F75", "#B5BEC0", "#9C4300", "#E7ECEC", "#00988D"];
         string[] keys = ["Background", "Surface", "Field", "Text", "Muted", "Accent", "Outline", "Warning", "Hover", "AccentHover"];
         for (int i = 0; i < keys.Length; i++) Resources[keys[i]] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i])!);
-        ShowTab(SettingsPage.Visibility == Visibility.Visible);
+        ShowTab(activeTab);
         if (hwnd != 0) NativeMethods.SetDarkTitleBar(hwnd, dark);
         UpdateView();
     }
@@ -683,7 +757,15 @@ public partial class MainWindow : Window
         string? name = PromptName("New profile", "");
         if (!ValidName(name)) return;
         var source = settings.Profiles[settings.SelectedProfile];
-        settings.Profiles.Add(new GammaProfile { Name = name!, Gamma = source.Gamma, Brightness = source.Brightness, Contrast = source.Contrast });
+        settings.Profiles.Add(new GammaProfile
+        {
+            Name = name!,
+            Gamma = source.Gamma,
+            Brightness = source.Brightness,
+            Contrast = source.Contrast,
+            Temperature = source.Temperature,
+            Tint = source.Tint
+        });
         RefreshProfileList();
         ProfileSelect.SelectedIndex = settings.Profiles.Count;
         RegisterProfileHotkeys();

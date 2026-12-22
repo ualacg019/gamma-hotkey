@@ -864,6 +864,165 @@ public class GammaHotkeyTests
         Assert.True(writes == 5 && current.Matches(original) && display.Kind == DisplayStatusKind.BaselineRestored);
     }
 
+    [Fact]
+    public void ColorBalanceNeutralIsExactIdentityAndRangeIsSafe()
+    {
+        Assert.Equal((1.0, 1.0, 1.0), ColorBalance.ChannelGains(GammaProfile.DefaultTemperature, 0.0));
+
+        var warm = ColorBalance.ChannelGains(4200, 0.0);
+        Assert.True(warm.R == 1.0 && warm.G < warm.R && warm.B < warm.G);
+
+        var cool = ColorBalance.ChannelGains(8500, 0.0);
+        Assert.True(cool.B == 1.0 && cool.R < cool.B && cool.G < cool.B);
+
+        var green = ColorBalance.ChannelGains(6500, -0.3);
+        var magenta = ColorBalance.ChannelGains(6500, 0.3);
+        Assert.True(green.G == 1.0 && green.R < 1.0 && green.B < 1.0);
+        Assert.True(magenta.G < magenta.R && magenta.R == 1.0 && magenta.B == 1.0);
+
+        var identity = IdentityRamp();
+        for (int k = GammaProfile.MinTemperature; k <= GammaProfile.MaxTemperature; k += 100)
+        {
+            foreach (double tint in new[] { -0.5, 0.0, 0.5 })
+            {
+                var ramp = identity.Adjust(new Adjustment(1, 0, 1, k, tint));
+                Assert.True(ramp.IsSafe(), $"Unsafe ramp at {k}K, tint {tint}");
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    int offset = channel * 256;
+                    for (int i = 1; i < 256; i++)
+                        Assert.True(ramp[offset + i] >= ramp[offset + i - 1]);
+                }
+            }
+        }
+
+        Assert.NotEmpty(ColorBalance.Presets);
+        foreach (var preset in ColorBalance.Presets)
+        {
+            Assert.True(GammaProfile.IsValidTemperature(preset.Temperature));
+            Assert.True(GammaProfile.IsValidTint(preset.Tint));
+            Assert.True(identity.Adjust(new Adjustment(1, 0, 1, preset.Temperature, preset.Tint)).IsSafe());
+        }
+    }
+
+    [Fact]
+    public void ColorAdjustmentAppliesAfterLinearStepAndRejectsInvalidValues()
+    {
+        var source = IdentityRamp();
+        var adjusted = source.Adjust(new Adjustment(1, 0.25, 1.2, 4200, 0.0));
+        // Warm filter still scales down green and blue on whites clipped by brightness/contrast.
+        Assert.True(adjusted[255] == 65535 && adjusted[256 + 255] < adjusted[255] && adjusted[512 + 255] < adjusted[256 + 255]);
+
+        var blackAnchored = source.Adjust(new Adjustment(1, 0, 1, 4200, 0.0));
+        Assert.True(blackAnchored[0] == 0 && blackAnchored[256] == 0 && blackAnchored[512] == 0);
+
+        Assert.False(source.Adjust(new Adjustment(1, -0.3, 0.8, 3400, 0.0)).IsSafe());
+
+        foreach (var invalid in new[]
+        {
+            new Adjustment(1, 0, 1, 3399, 0.0),
+            new Adjustment(1, 0, 1, 10001, 0.0),
+            new Adjustment(1, 0, 1, 6500, -0.51),
+            new Adjustment(1, 0, 1, 6500, 0.51),
+            new Adjustment(1, 0, 1, 6500, double.NaN)
+        })
+            Assert.ThrowsAny<ArgumentException>(() => source.Adjust(invalid));
+    }
+
+    [Fact]
+    public void ColorParsingAcceptsValidTemperatureAndTint()
+    {
+        Assert.True(GammaProfile.TryParseTemperature("4200", out int temp) && temp == 4200);
+        Assert.True(GammaProfile.TryParseTemperature(" 4200K ", out temp) && temp == 4200);
+        Assert.True(GammaProfile.TryParseTemperature("3400k", out temp) && temp == 3400);
+        Assert.True(GammaProfile.TryParseTemperature("10000", out temp) && temp == 10000);
+        foreach (string bad in new[] { "", "3399", "10001", "6500.5", "warm", "4200C" })
+            Assert.False(GammaProfile.TryParseTemperature(bad, out _));
+
+        var hungarian = CultureInfo.GetCultureInfo("hu-HU");
+        Assert.True(GammaProfile.TryParseValue("-0,15", hungarian, GammaProfile.IsValidTint, out double tint) && tint == -0.15);
+        Assert.True(GammaProfile.TryParseValue("+0.25", hungarian, GammaProfile.IsValidTint, out tint) && tint == 0.25);
+        foreach (string bad in new[] { "-0.51", "0.51", "0.005", "abc" })
+            Assert.False(GammaProfile.TryParseValue(bad, hungarian, GammaProfile.IsValidTint, out _));
+    }
+
+    [Fact]
+    public void SettingsTemperatureAndTintDefaultRoundTripAndValidate()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "GammaHotkeyTests-" + Guid.NewGuid());
+        string path = Path.Combine(directory, "settings.json");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(path, "{\"schemaVersion\":2,\"profiles\":[{\"name\":\"A\",\"gamma\":1.1,\"hotkey\":\"\"}]}");
+            var settings = AppSettings.Load(path, out var warning);
+            Assert.True(warning is null && settings.Profiles[0].Temperature == 6500 && settings.Profiles[0].Tint == 0.0);
+
+            settings.Profiles[0].Temperature = 4200;
+            settings.Profiles[0].Tint = -0.12;
+            settings.Save(path);
+            var restored = AppSettings.Load(path, out warning);
+            Assert.True(warning is null && restored.Profiles[0].Adjustment == new Adjustment(1.1, 0, 1, 4200, -0.12));
+
+            foreach (var (temperature, tint) in new[]
+            {
+                (3399, 0.0), (10001, 0.0), (6500, -0.51), (6500, 0.51), (6500, double.NaN)
+            })
+            {
+                settings.Profiles[0].Temperature = temperature;
+                settings.Profiles[0].Tint = tint;
+                Assert.ThrowsAny<ArgumentException>(() => settings.Save(path));
+            }
+
+            foreach (string bad in new[] { "\"temperature\":2000", "\"tint\":0.9" })
+            {
+                File.WriteAllText(path, "{\"schemaVersion\":2,\"profiles\":[{\"name\":\"A\",\"gamma\":1,\"hotkey\":\"\"," + bad + "}]}");
+                restored = AppSettings.Load(path, out warning);
+                Assert.True(warning is not null && restored.Profiles[0].Name == "Default");
+            }
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public void ControllerReappliesOnColorOnlyChangeAndHandlesColorPreview()
+    {
+        var original = IdentityRamp();
+        GammaRamp current = original;
+        int writes = 0;
+        var controller = new GammaController(() => ["A"], _ => current, (_, target) =>
+        { writes++; current = target; return true; });
+        controller.RefreshBaseline();
+
+        var profile = new GammaProfile { Name = "Eye Saver", Gamma = 1.0, Temperature = 4200, Tint = 0.0 };
+        controller.ApplyProfile(profile);
+        var display = controller.Displays.Single();
+        Assert.True(writes == 1 && display.Confirmed && current.Matches(original.Adjust(profile.Adjustment), 0));
+
+        // No-op when nothing changed.
+        controller.ApplyProfile(profile);
+        Assert.Equal(1, writes);
+
+        // Preview does not mutate the profile.
+        controller.ApplyProfile(profile, new Adjustment(1.0, 0.0, 1.0, 3500, -0.1));
+        Assert.True(writes == 2 && display.Confirmed && profile.Temperature == 4200 && profile.Tint == 0.0);
+
+        // Rejected unsafe preview leaves display untouched.
+        var applied = current;
+        controller.ApplyProfile(profile, new Adjustment(1.0, -0.3, 0.8, 3400, 0.0));
+        Assert.True(writes == 2 && display.Confirmed && ReferenceEquals(current, applied));
+
+        // Temperature-only change reapplies.
+        profile.Temperature = 5000;
+        controller.ApplyProfile(profile);
+        Assert.Equal(3, writes);
+
+        // Tint-only change reapplies.
+        profile.Tint = 0.1;
+        controller.ApplyProfile(profile);
+        Assert.Equal(4, writes);
+    }
+
     // The original Bright transform, kept to prove a neutral Adjust is unchanged.
     private static ushort[] LegacyBright(GammaRamp source, double gamma)
     {

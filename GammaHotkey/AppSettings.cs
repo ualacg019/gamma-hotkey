@@ -101,7 +101,8 @@ public sealed class AppSettings
     private static bool IsValidProfile(GammaProfile? profile) => profile is not null &&
         !string.IsNullOrWhiteSpace(profile.Name) && profile.Name.Length <= 60 &&
         GammaProfile.IsValidGamma(profile.Gamma) && GammaProfile.IsValidBrightness(profile.Brightness) &&
-        GammaProfile.IsValidContrast(profile.Contrast) && IsValidHotkey(profile.Hotkey) &&
+        GammaProfile.IsValidContrast(profile.Contrast) && GammaProfile.IsValidTemperature(profile.Temperature) &&
+        GammaProfile.IsValidTint(profile.Tint) && IsValidHotkey(profile.Hotkey) &&
         (profile.Displays is null || profile.Displays.All(d => !string.IsNullOrWhiteSpace(d)));
 
     // An empty hotkey means none is assigned.

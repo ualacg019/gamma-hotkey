@@ -189,6 +189,7 @@
         <Border Grid.Row="1" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,0,1">
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="MainTab" Style="{StaticResource TabButton}" Content="MAIN" Width="90" Click="MainTab_Click"/>
+                <Button x:Name="ColorTab" Style="{StaticResource TabButton}" Content="COLOR" Width="90" Click="ColorTab_Click" AutomationProperties.Name="Color tab"/>
                 <Button x:Name="SettingsTab" Style="{StaticResource TabButton}" Content="SETTINGS" Width="105" Click="SettingsTab_Click"/>
             </StackPanel>
         </Border>
@@ -240,6 +241,50 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="170"><StackPanel x:Name="DisplayList"/></ScrollViewer>
             </Border>
           </Grid>
+        </ScrollViewer>
+        <ScrollViewer Grid.Row="2" x:Name="ColorPage" Visibility="Collapsed" Margin="0,14,0,4" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="COLOR" FontWeight="Bold" Margin="4,0,0,9"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Profile" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                                <TextBlock x:Name="ColorProfileName" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" x:Name="ResetColorButton" Content="Reset" Width="78" VerticalAlignment="Center" Click="ResetColor_Click" AutomationProperties.Name="Reset color"/>
+                        </Grid>
+                        <Border BorderBrush="{DynamicResource Outline}" BorderThickness="0,1,0,0" Margin="0,14,0,14"/>
+                        <TextBlock Text="Presets" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <UniformGrid x:Name="ColorPresetButtons" Columns="4" Margin="-3,0,-3,0"/>
+                        <TextBlock Text="Temperature" FontWeight="SemiBold" Margin="0,16,0,2"/>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="TemperatureSlider" Minimum="3400" Maximum="10000" SmallChange="50" LargeChange="500" TickFrequency="50" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0,18,0" ValueChanged="AdjustmentSlider_ValueChanged" PreviewKeyUp="SliderKeyCommit" AutomationProperties.Name="Profile color temperature slider"/>
+                            <TextBox x:Name="TemperatureInput" Grid.Column="1" TextAlignment="Center" LostFocus="AdjustmentInput_LostFocus" KeyDown="AdjustmentInput_KeyDown" AutomationProperties.Name="Profile color temperature value"/>
+                        </Grid>
+                        <Grid Margin="8,2,130,0">
+                            <TextBlock Text="Warm" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Cool" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <TextBlock Text="Tint" FontWeight="SemiBold" Margin="0,14,0,2"/>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="TintSlider" Minimum="-0.5" Maximum="0.5" SmallChange="0.01" LargeChange="0.1" TickFrequency="0.01" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0,18,0" ValueChanged="AdjustmentSlider_ValueChanged" PreviewKeyUp="SliderKeyCommit" AutomationProperties.Name="Profile color tint slider"/>
+                            <TextBox x:Name="TintInput" Grid.Column="1" TextAlignment="Center" LostFocus="AdjustmentInput_LostFocus" KeyDown="AdjustmentInput_KeyDown" AutomationProperties.Name="Profile color tint value"/>
+                        </Grid>
+                        <Grid Margin="8,2,130,0">
+                            <TextBlock Text="Green" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Magenta" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Border BorderBrush="{DynamicResource Outline}" BorderThickness="0,1,0,0" Margin="0,16,0,12"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Channel balance" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" x:Name="ChannelBalanceText" Foreground="{DynamicResource Text}" VerticalAlignment="Center" AutomationProperties.Name="RGB channel balance"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </ScrollViewer>
         <Grid Grid.Row="2" x:Name="SettingsPage" Visibility="Collapsed" Margin="0,14,0,4">
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

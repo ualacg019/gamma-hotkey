@@ -13,7 +13,7 @@ It is most useful in games: when a scene is too dark to see, one key press raise
 
 ## Features
 
-- Gamma profiles from 0.50 to 4.00, with brightness and contrast, applied to all connected displays or only the ones you choose.
+- Gamma profiles from 0.50 to 4.00, with brightness, contrast, color temperature (3400K–10000K) and green/magenta tint (-0.50 to +0.50), applied to all connected displays or only the ones you choose.
 - Global hotkeys per profile.
 - Per-display status, confirmed by reading the ramp back after every write.
 - Detects when another program changes the ramp and does not overwrite it.
@@ -35,7 +35,7 @@ gh attestation verify gamma-hotkey-vX.Y.Z-win-x64.zip --repo MrNogre/gamma-hotke
 
 ## Usage
 
-Create a profile and set its gamma. Choosing a profile in the list, or pressing its hotkey, applies it at once; choosing the active profile again reapplies it. A value typed into a box is applied when you press Enter or leave the box. The first entry, **None (baseline)**, restores the original ramps; the app starts on it, and profile editing is disabled while it is selected. Values above 1.00 brighten dark and mid tones, values below 1.00 darken them. While a profile is active, dragging its sliders previews the change live on the displays it runs on. Brightness shifts the whole output up or down and contrast stretches it around mid-grey; lowering both dims the screen below the monitor's own minimum. Windows rejects ramps that stray too far from neutral, so an extreme combination shows `Failed: exceeds Windows ramp limit`.
+Create a profile and set its gamma. Choosing a profile in the list, or pressing its hotkey, applies it at once; choosing the active profile again reapplies it. A value typed into a box is applied when you press Enter or leave the box. The first entry, **None (baseline)**, restores the original ramps; the app starts on it, and profile editing is disabled while it is selected. Values above 1.00 brighten dark and mid tones, values below 1.00 darken them. While a profile is active, dragging its sliders previews the change live on the displays it runs on. Brightness shifts the whole output up or down and contrast stretches it around mid-grey; lowering both dims the screen below the monitor's own minimum. Use the **COLOR** tab to adjust each profile's color temperature (3400K–10000K, neutral 6500K) and green/magenta tint (-0.50 to +0.50), or pick a quick preset (**Neutral**, **Eye Saver**, **Warm**, **Cool**), with live RGB channel percentages shown at the bottom. Windows rejects ramps that stray too far from neutral, so an extreme combination shows `Failed: exceeds Windows ramp limit`.
 
 Displays: each profile lists the connected displays with a switch. New profiles are on for every display. Turning a switch on or off applies the profile at once; displays switched off go back to their original gamma. Monitors are remembered by their hardware id, so a saved monitor that is unplugged shows as `(not connected)`; plugging it into a different port may need it switched on again. A display whose hardware id cannot be read has no switch and always gets the profile.
 

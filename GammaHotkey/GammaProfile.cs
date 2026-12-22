@@ -5,14 +5,22 @@ namespace GammaHotkey;
 
 public sealed class GammaProfile
 {
+    internal const int DefaultTemperature = 6500;
+    internal const int MinTemperature = 3400;
+    internal const int MaxTemperature = 10000;
+    internal const double MinTint = -0.5;
+    internal const double MaxTint = 0.5;
+
     public string Name { get; set; } = "Default";
     public double Gamma { get; set; } = 1.0;
     public double Brightness { get; set; }
     public double Contrast { get; set; } = 1.0;
+    public int Temperature { get; set; } = DefaultTemperature;
+    public double Tint { get; set; }
     public string Hotkey { get; set; } = "";
     // Monitor ids (monitorDevicePath) this profile applies to; null means all displays, empty means none.
     public List<string>? Displays { get; set; }
-    [JsonIgnore] public Adjustment Adjustment => new(Gamma, Brightness, Contrast);
+    [JsonIgnore] public Adjustment Adjustment => new(Gamma, Brightness, Contrast, Temperature, Tint);
     public override string ToString() => Name;
 
     // Accepts the given culture or invariant format; in range and in steps of 0.01.
@@ -20,6 +28,16 @@ public sealed class GammaProfile
         (double.TryParse(text, NumberStyles.Float, culture, out value) ||
          double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) &&
         isValid(value) && Math.Abs(value * 100 - Math.Round(value * 100)) < 0.000001;
+
+    // Accepts an integer temperature with an optional trailing "K" / "k".
+    internal static bool TryParseTemperature(string text, out int value)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.EndsWith('K') || trimmed.EndsWith('k'))
+            trimmed = trimmed[..^1].TrimEnd();
+        return int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) &&
+            IsValidTemperature(value);
+    }
 
     // Clone mode: a display is targeted when any of its monitors is selected.
     // ponytail: a display without a monitor id has no switch, so it is always targeted; add an "unknown monitor" switch if it must be excludable.
@@ -30,4 +48,6 @@ public sealed class GammaProfile
     internal static bool IsValidGamma(double gamma) => double.IsFinite(gamma) && gamma >= 0.5 && gamma <= 4;
     internal static bool IsValidBrightness(double brightness) => double.IsFinite(brightness) && brightness >= -0.5 && brightness <= 0.5;
     internal static bool IsValidContrast(double contrast) => double.IsFinite(contrast) && contrast >= 0.5 && contrast <= 1.5;
+    internal static bool IsValidTemperature(int temperature) => temperature is >= MinTemperature and <= MaxTemperature;
+    internal static bool IsValidTint(double tint) => double.IsFinite(tint) && tint >= MinTint && tint <= MaxTint;
 }
